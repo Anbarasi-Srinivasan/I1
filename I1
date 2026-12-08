@@ -1,0 +1,405 @@
+1.
+1. core-site.xml
+<configuration>
+    <property>
+        <name>fs.defaultFS</name>
+        <value>hdfs://localhost:9000</value>
+    </property>
+</configuration>
+
+2. hdfs-site.xml
+<configuration>
+    <property>
+        <name>dfs.replication</name>
+        <value>1</value>
+    </property>
+
+    <property>
+        <name>dfs.namenode.name.dir</name>
+        <value>file:///C:/hadoop/data/namenode</value>
+    </property>
+
+    <property>
+        <name>dfs.datanode.data.dir</name>
+        <value>file:///C:/hadoop/data/datanode</value>
+    </property>
+</configuration>
+
+3. mapred-site.xml
+<configuration>
+    <property>
+        <name>mapreduce.framework.name</name>
+        <value>yarn</value>
+    </property>
+</configuration>
+
+4. yarn-site.xml
+<configuration>
+    <property>
+        <name>yarn.nodemanager.aux-services</name>
+        <value>mapreduce_shuffle</value>
+    </property>
+
+    <property>
+        <name>yarn.nodemanager.aux-services.mapreduce_shuffle.class</name>
+        <value>org.apache.hadoop.mapred.ShuffleHandler</value>
+    </property>
+</configuration>
+
+
+5. hadoop-env.cmd
+set "JAVA_HOME=C:\Progra~1\Java\jdk-21"
+
+hdfs namenode -format
+start-dfs.cmd
+
+2. 
+cd /d C:\hadoop\sbin
+start-dfs.cmd
+start-yarn.cmd
+hdfs dfs -mkdir /user
+hdfs dfs -mkdir /user/anbarasi
+hdfs dfs -put C:\Users\anbar\Documents\input.txt /user/anbarasi/
+hdfs dfs -ls /user/anbarasi
+hdfs dfs -cat /user/anbarasi/input.txt
+hdfs dfs -get /user/anbarasi/input.txt C:\Users\anbar\Documents\
+hdfs dfs -rm /user/anbarasi/input.txt
+
+
+3.MatrixMultiplication.java
+
+import java.io.IOException;
+import java.util.*;
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.Path;
+import org.apache.hadoop.io.*;
+import org.apache.hadoop.mapreduce.*;
+import org.apache.hadoop.mapreduce.lib.input.*;
+import org.apache.hadoop.mapreduce.lib.output.*;
+
+public class MatrixMultiplication {
+
+    public static class MapperClass
+    extends Mapper<LongWritable, Text, Text, Text> {
+
+        public void map(LongWritable key, Text value, Context context)
+        throws IOException, InterruptedException {
+
+            String[] parts = value.toString().split("\\s+");
+            String matrix = parts[0];
+            int row = Integer.parseInt(parts[1]);
+            int col = Integer.parseInt(parts[2]);
+            int val = Integer.parseInt(parts[3]);
+
+            Configuration conf = context.getConfiguration();
+            int m = Integer.parseInt(conf.get("m"));
+            int p = Integer.parseInt(conf.get("p"));
+
+            if (matrix.equals("A")) {
+                for (int k = 0; k < p; k++)
+                    context.write(new Text(row + "," + k),
+                        new Text("A," + col + "," + val));
+            } else {
+                for (int i = 0; i < m; i++)
+                    context.write(new Text(i + "," + col),
+                        new Text("B," + row + "," + val));
+            }
+        }
+    }
+
+    public static class ReducerClass
+    extends Reducer<Text, Text, Text, IntWritable> {
+
+        public void reduce(Text key, Iterable<Text> values, Context context)
+        throws IOException, InterruptedException {
+
+            Map<Integer, Integer> aMap = new HashMap<>();
+            Map<Integer, Integer> bMap = new HashMap<>();
+
+            for (Text val : values) {
+                String[] parts = val.toString().split(",");
+                int index = Integer.parseInt(parts[1]);
+                int value = Integer.parseInt(parts[2]);
+
+                if (parts[0].equals("A"))
+                    aMap.put(index, value);
+                else
+                    bMap.put(index, value);
+            }
+
+            int sum = 0;
+            for (int k : aMap.keySet()) {
+                if (bMap.containsKey(k))
+                    sum += aMap.get(k) * bMap.get(k);
+            }
+
+            context.write(key, new IntWritable(sum));
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+
+        Configuration conf = new Configuration();
+        conf.set("m", "2");
+        conf.set("n", "2");
+        conf.set("p", "2");
+
+        Job job = Job.getInstance(conf, "Matrix Multiplication");
+        job.setJarByClass(MatrixMultiplication.class);
+        job.setMapperClass(MapperClass.class);
+        job.setReducerClass(ReducerClass.class);
+
+        job.setMapOutputKeyClass(Text.class);
+        job.setMapOutputValueClass(Text.class);
+        job.setOutputKeyClass(Text.class);
+        job.setOutputValueClass(IntWritable.class);
+
+        FileInputFormat.addInputPath(job, new Path("input"));
+        FileOutputFormat.setOutputPath(job, new Path("output"));
+
+        System.exit(job.waitForCompletion(true) ? 0 : 1);
+    }
+}
+
+OUTPUT
+javac -classpath "$(hadoop classpath)" -d . MatrixMultiplication.java
+
+jar -cvf matrixmul.jar *
+
+hadoop fs -mkdir /user/abhin/input
+
+hadoop fs -put input.txt /user/abhin/input
+
+hadoop jar matrixmul.jar MatrixMultiplication /user/abhin/input /user/abhin/output
+
+hadoop fs -get /user/abhin/output C:/mat_mul/output
+
+
+
+4. WordCountMapper.java
+
+import java.io.IOException;
+import org.apache.hadoop.io.*;
+import org.apache.hadoop.mapreduce.Mapper;
+
+public class WordCountMapper
+extends Mapper<LongWritable, Text, Text, IntWritable> {
+
+    private final static IntWritable one = new IntWritable(1);
+    private Text word = new Text();
+
+    public void map(LongWritable key, Text value, Context context)
+    throws IOException, InterruptedException {
+
+        String[] words = value.toString().split("\\s+");
+
+        for (String w : words) {
+            word.set(w.toLowerCase().replaceAll("[^a-zA-Z0-9]", ""));
+            context.write(word, one);
+        }
+    }
+}
+
+2. WordCountReducer.java
+
+import java.io.IOException;
+import org.apache.hadoop.io.*;
+import org.apache.hadoop.mapreduce.Reducer;
+
+public class WordCountReducer
+extends Reducer<Text, IntWritable, Text, IntWritable> {
+
+    public void reduce(Text key, Iterable<IntWritable> values,
+                       Context context)
+    throws IOException, InterruptedException {
+
+        int sum = 0;
+
+        for (IntWritable val : values) {
+            sum += val.get();
+        }
+
+        context.write(key, new IntWritable(sum));
+    }
+}
+
+
+3. WordCountDriver.java
+
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.Path;
+import org.apache.hadoop.io.*;
+import org.apache.hadoop.mapreduce.Job;
+import org.apache.hadoop.mapreduce.lib.input.FileInputFormat;
+import org.apache.hadoop.mapreduce.lib.output.FileOutputFormat;
+
+public class WordCountDriver {
+
+    public static void main(String[] args) throws Exception {
+
+        Configuration conf = new Configuration();
+
+        Job job = Job.getInstance(conf, "word count");
+
+        job.setJarByClass(WordCountDriver.class);
+        job.setMapperClass(WordCountMapper.class);
+        job.setReducerClass(WordCountReducer.class);
+
+        job.setOutputKeyClass(Text.class);
+        job.setOutputValueClass(IntWritable.class);
+
+        FileInputFormat.addInputPath(job, new Path(args[0]));
+        FileOutputFormat.setOutputPath(job, new Path(args[1]));
+
+        System.exit(job.waitForCompletion(true) ? 0 : 1);
+    }
+}
+
+OUTPUT:
+javac -cp ".;lib/*" -d wordcount_classes *.java
+
+jar -cvf wordcount.jar -C wordcount_classes/ .
+
+hdfs dfs -mkdir /wordcount
+
+hdfs dfs -put input.txt /wordcount
+
+hadoop jar wordcount.jar WordCountDriver /wordcount /wordcount_output
+
+hdfs dfs -cat /wordcount_output/part-r-00000
+
+5. 
+C:\hadoop
+C:\hive
+C:\derby
+
+Step 2: Copy Derby library files
+1. Open C:\derby\lib.
+2. Copy all the JAR files.
+3. Open C:\hive\lib.
+4. Paste the JAR files.
+
+Step 3: Configure Hive
+Place the hive-site.xml configuration file inside:
+C:\hive\conf
+
+Set the environment variables:
+HIVE_HOME = C:\hive
+DERBY_HOME = C:\derby
+
+
+Add these to the system Path:
+%HIVE_HOME%\bin
+%DERBY_HOME%\bin
+
+cd /d C:\hadoop\sbin
+start-dfs.cmd
+start-yarn.cmd
+
+startNetworkServer -h 0.0.0.0
+
+hive
+CREATE DATABASE mydb;
+USE mydb;
+CREATE TABLE employees (
+    id INT,
+    name STRING,
+    age INT,
+    city STRING
+);
+1,Arun,25,Chennai
+2,Anu,35,Coimbatore
+3,Ravi,40,Madurai
+4,John,28,Salem
+
+LOAD DATA LOCAL INPATH 'C:/hive/employees.txt'
+INTO TABLE employees;
+
+SELECT * FROM employees;
+SELECT * FROM employees WHERE age > 30;
+
+
+6.
+Step 1: Configure HBase
+Extract HBase into:
+C:\hbase
+
+
+Open:
+C:\hbase\conf\hbase-site.xml
+
+
+Replace its contents with:
+
+<configuration>
+    <property>
+        <name>hbase.rootdir</name>
+        <value>file:///C:/hbase/data</value>
+    </property>
+
+    <property>
+        <name>hbase.zookeeper.property.dataDir</name>
+        <value>C:/hbase/zookeeper</value>
+    </property>
+
+    <property>
+        <name>hbase.cluster.distributed</name>
+        <value>false</value>
+    </property>
+</configuration>
+
+1. Start Hadoop
+start-all.cmd
+
+
+2. Start HBase
+cd C:\hbase\bin
+start-hbase.cmd
+
+
+3. Open HBase shell
+hbase shell
+
+
+4. Create table
+create 'student', 'info'
+
+
+5. Insert student name
+put 'student', '1', 'info:name', 'Abinaya'
+
+
+6. Insert department
+put 'student', '1', 'info:dept', 'CSE'
+
+
+7. Retrieve data
+get 'student', '1'
+
+
+8. Scan table
+scan 'student'
+
+
+9. Exit HBase shell
+exit
+
+
+10. Start Thrift
+hbase thrift start
+
+
+11. Start Hive
+hive
+
+
+12. Query Hive table
+SELECT * FROM hbase_student;
+
+
+13. Optional – Delete HBase table
+disable 'student'
+drop 'student'
+
+
+
